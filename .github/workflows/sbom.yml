@@ -1,0 +1,63 @@
+# Generates a CycloneDX BOM for the calling repository and uploads it to Dependency-Track.
+# The calling job needs `id-token: write` and no secrets. See README.md.
+name: SBOM
+
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        description: Project name in Dependency-Track. Defaults to the repository's name.
+        type: string
+        default: ""
+      project-version:
+        description: Project version in Dependency-Track. Defaults to the branch or tag name.
+        type: string
+        default: ""
+      path:
+        description: Directory to scan, relative to the repository root.
+        type: string
+        default: "."
+
+permissions: {}
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: ${{ inputs.path }}
+          format: cyclonedx-json
+          output-file: ${{ runner.temp }}/bom.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Upload to Dependency-Track
+        env:
+          UPLOAD_URL: https://sbom.xargz.dev/api/v1/bom
+          AUDIENCE: https://sbom.xargz.dev
+          PROJECT_NAME: ${{ inputs.project-name }}
+          PROJECT_VERSION: ${{ inputs.project-version }}
+          IS_LATEST: ${{ github.ref_name == github.event.repository.default_branch }}
+          BOM: ${{ runner.temp }}/bom.json
+        run: |
+          # GitHub signs a short-lived token that says which repository and workflow this job
+          # belongs to. The upload endpoint checks it, so there is no secret to hold.
+          token="$(curl -sS --fail-with-body -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r '.value')"
+          echo "::add-mask::$token"
+
+          curl -sS --fail-with-body --retry 3 -X POST "$UPLOAD_URL" \
+            -H "Authorization: Bearer $token" \
+            -F autoCreate=true \
+            -F "projectName=${PROJECT_NAME:-${GITHUB_REPOSITORY#*/}}" \
+            -F "projectVersion=${PROJECT_VERSION:-$GITHUB_REF_NAME}" \
+            -F "isLatest=$IS_LATEST" \
+            -F "bom=@$BOM"
