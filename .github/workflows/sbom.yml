@@ -17,23 +17,46 @@ on:
 permissions: {}
 
 jobs:
-  upload:
+  # Reads the calling repository and runs cdxgen over it, so it gets no token: nothing here can
+  # upload.
+  generate:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      # cdxgen, not Syft: it records which packages the project depends on directly, which is
+      # what Dependency-Track draws its dependency graph from. It reads lockfiles and installs
+      # nothing. Run from outside the checkout, so npx takes cdxgen from the registry and not
+      # from the repository's own packages or .npmrc.
+      - name: Generate the BOM
+        env:
+          SCAN_PATH: ${{ inputs.path }}
+        run: |
+          cd "$RUNNER_TEMP"
+          npx --yes @cyclonedx/cdxgen@12.9.3 --no-install-deps -o "$RUNNER_TEMP/bom.json" "$GITHUB_WORKSPACE/$SCAN_PATH"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ inputs.path }}
-          format: cyclonedx-json
-          output-file: ${{ runner.temp }}/bom.json
-          upload-artifact: false
-          upload-release-assets: false
+          name: bom
+          path: ${{ runner.temp }}/bom.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the token, so it runs nothing from the calling repository: only the BOM comes across.
+  upload:
+    needs: generate
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bom
+          path: ${{ runner.temp }}
 
       - name: Upload to Dependency-Track
         env:
