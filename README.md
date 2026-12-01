@@ -28,14 +28,15 @@ Each run replaces the project's components in Dependency-Track, which then keeps
 
 | Input | Default | |
 |---|---|---|
-| `project-name` | The repository's name | Project name in Dependency-Track |
 | `project-version` | The branch or tag name | Project version in Dependency-Track |
 | `path` | `.` | Directory to scan |
 
-The project is created on the first upload. An upload from the default branch is marked as the project's latest version.
+The project is named after the repository and created on the first upload. An upload from the default branch is marked as the project's latest version.
 
 ## How it is authorised
 
-The job asks GitHub for an OIDC token, which GitHub signs and which names the repository and the workflow the job is running. The upload endpoint checks that signature, and accepts the upload only if the repository belongs to XargsUK and the job is running this workflow. That is why the calling job needs `id-token: write`, and why there is nothing to configure per repository.
+The job asks GitHub for an OIDC token, which GitHub signs and which names the repository and the workflow the job is running. The upload endpoint checks that signature, and accepts the upload only if the repository belongs to XargsUK and the job is running this workflow from its `main` branch, so call it at `@main`, not a tag or commit. That is why the calling job needs `id-token: write`, and why there is nothing to configure per repository.
+
+Since this workflow is the only code the endpoint lets upload, and it takes the project name from the calling repository, a repository can only upload to its own project.
 
 The endpoint accepts BOM uploads and nothing else. It is not usable from other accounts: to use this elsewhere, fork it and point `UPLOAD_URL` and `AUDIENCE` at your own.
