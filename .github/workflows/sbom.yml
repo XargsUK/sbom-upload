@@ -52,10 +52,12 @@ jobs:
           # The project is always the calling repository's own: the endpoint only accepts this
           # workflow, so taking the name from anywhere else would let one repository overwrite
           # another's project.
+          # --form-string for anything a caller or a branch name can influence: with -F, a value
+          # starting with @ or < would make curl send a file from the runner instead.
           curl -sS --fail-with-body --retry 3 -X POST "$UPLOAD_URL" \
             -H "Authorization: Bearer $token" \
             -F autoCreate=true \
-            -F "projectName=${GITHUB_REPOSITORY#*/}" \
-            -F "projectVersion=${PROJECT_VERSION:-$GITHUB_REF_NAME}" \
-            -F "isLatest=$IS_LATEST" \
+            --form-string "projectName=${GITHUB_REPOSITORY#*/}" \
+            --form-string "projectVersion=${PROJECT_VERSION:-$GITHUB_REF_NAME}" \
+            --form-string "isLatest=$IS_LATEST" \
             -F "bom=@$BOM"
